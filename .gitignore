@@ -26,3 +26,7 @@ off-chain/.env
 # OS
 .DS_Store
 Thumbs.db
+
+# Local Yaci runtime logs may include throwaway wallet keys.
+/devnet/logs/
+/devnet/yaci-cli.history
