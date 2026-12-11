@@ -53,6 +53,6 @@ form();
 try {
  const response=await fetch('/api/capacity');if(!response.ok)throw new Error("Capacity policy unavailable.");
  policy=capacityPolicy(await response.json());
- $("capacity-status").textContent=policy.status==="measured"?`Measured founder limit: ${policy.report.maxFounders}. Evidence: ${policy.report.evidenceReference}`:"Capacity is not measured. Planning is available; activation remains blocked.";
+ $("capacity-status").textContent=policy.status==="measured"?`Measured founder limit: ${policy.report.maxFounders}. Evidence: ${policy.report.evidenceReference}`:"Capacity is not measured. Preprod activation remains blocked; local Yaci fixtures do not set a supported founder limit.";
  form();
-} catch(e){$("capacity-status").textContent=`${e.message} Activation remains blocked.`;}
+} catch(e){$("capacity-status").textContent=`${e.message} Preprod activation remains blocked.`;}

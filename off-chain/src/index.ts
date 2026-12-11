@@ -11,3 +11,6 @@ export * from "./treasury.js";
 export * from "./treasury-protocol.js";
 export { assertFounderCapacity, capacityPolicy } from "./capacity.js";
 export type { CapacityPolicy } from "./capacity.js";
+
+export * from "./treasury-transactions.js";
+export * from "./treasury-receipt.js";

@@ -1,6 +1,8 @@
 const $=id=>document.getElementById(id);
-let token="",generation=0,reviewedDraft=null,walletApi=null;
+let token="",generation=0,reviewedDraft=null,walletApi=null,connectedSession=null;
 const json=async(path,body)=>{const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token}`},body:JSON.stringify(body)});const v=await r.json();if(!r.ok)throw new Error(v.error);return v;};
+export function walletContext(){return {session:connectedSession,api:walletApi,json};}
+function disconnected(){walletApi=null;connectedSession=null;window.currentFounder=null;window.dispatchEvent(new Event("daopact-wallet"));}
 const status=text=>$("wallet-status").textContent=text;
 function wallets(){
  $("wallet").replaceChildren();
@@ -10,10 +12,10 @@ function wallets(){
  if(!$("wallet").options.length)status("No CIP-30 wallet found. Install a wallet extension in a separate browser profile; never enter a seed phrase here.");
 }
 $("refresh-wallets").onclick=wallets;
-$("cancel-wallet").onclick=async()=>{generation++;if(token)await json('/api/disconnect',{}).catch(()=>{});token="";$("connect-wallet").disabled=false;$("identity").textContent="";status("Disconnected. Your draft is unchanged.");};
+$("cancel-wallet").onclick=async()=>{generation++;if(token)await json('/api/disconnect',{}).catch(()=>{});token="";disconnected();$("connect-wallet").disabled=false;$("identity").textContent="";status("Disconnected. Your draft is unchanged.");};
 $("connect-wallet").onclick=async()=>{
  const attempt=++generation;$("connect-wallet").disabled=true;
- if(token)await json('/api/disconnect',{}).catch(()=>{});token="";$("identity").textContent="";
+ if(token)await json('/api/disconnect',{}).catch(()=>{});token="";disconnected();$("identity").textContent="";
  try{
   const extension=window.cardano?.[$("wallet").value];if(!extension)throw new Error("Select an installed wallet and retry.");
   const api=await extension.enable();if(attempt!==generation)return;
@@ -24,8 +26,9 @@ $("connect-wallet").onclick=async()=>{
   const signed=await api.signData(address,challenge.payload);if(attempt!==generation)return;
   const session=await json('/api/verify',{nonce:challenge.nonce,signed});
   if(attempt!==generation){await fetch('/api/disconnect',{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.token}`},body:"{}"}).catch(()=>{});return;}
-  token=session.token;walletApi=api;
+  token=session.token;walletApi=api;connectedSession=session;
   window.currentFounder=session.role==="founder"?{keyHash:session.keyHash,address:session.address}:null;
+  window.dispatchEvent(new Event("daopact-wallet"));
   status(`Verified ${session.role}: ${session.address.slice(0,18)}…${session.address.slice(-8)}. Testnet; preprod NOT verified. Fees, collateral and UTxO ownership NOT verified. Session expires ${new Date(session.expires).toLocaleTimeString()}.`);
   $("identity").textContent=`Payment key hash: ${session.keyHash} | Address: ${session.address}`;
  }catch(e){status(`Connection cancelled or failed: ${e.message??"Wallet declined the request"}. Retry; your draft is unchanged.`);}finally{$("connect-wallet").disabled=false;}

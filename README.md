@@ -4,9 +4,9 @@ Founders compare equal sharing with a base plus contributions, share a draft,
 and review the same version using their wallets. The Aiken validators enforce
 unanimous opening/closing, accreditor authorization and exact payouts.
 
-**Current scope:** the UI supports planning and session reviews. Treasury
-transaction submission and a confirmed preprod receipt are not available yet.
-The executable chain demo is still the generated gift-card baseline.
+**Current scope:** planning is available without a chain. The treasury
+lifecycle and receipt reconciliation are exercised on local Yaci with
+disposable wallets. No confirmed Preprod treasury receipt is claimed.
 
 ## Try the planning demo
 
@@ -36,26 +36,35 @@ For protocol checks also install Aiken 1.1.24 and
 ```bash
 just build
 CARDANO_INIT_REQUIRE_DEVNET=1 just test
+just -f frontend/Justfile test  # progress and retry checks
 ```
 
 Last verified on Fedora Silverblue 44: Aiken 1.1.24, Node 22.24.0, Just 1.59.0
-and Yaci 0.12.0. Build passed; 85 Aiken tests and 39 off-chain tests passed
-with the devnet running. The initial integration skip occurs before Yaci starts;
-the later gift-card round trip must execute, followed by teardown.
+and Yaci 0.12.0. Aiken reported 283 checks with zero errors. The strict run
+passed 54 off-chain tests, including opening, accreditation, closing and
+receipt reconciliation with one, two and three founders. Integration tests
+initially skip before Yaci starts, then execute against the ephemeral chain.
+The devnet is torn down afterward. The frontend progress suite passed 5/5.
 
-For a short route through the contracts, tests and effective ContractsLibrary
-integration, see the [evidence walkthrough](docs/treasury-protocol.md).
-The [local chain check](devnet/README.md) explains the integration result.
+For the browser controls, contracts, and role walkthrough, see the
+[treasury walkthrough](docs/treasury-protocol.md).
+The [local chain check](devnet/README.md) explains the generated smoke test.
 
 ## Limits and provenance
 
 - [Capacity policy](config/treasury-capacity.json) is pending. A reviewed report
   supplies the same founder maximum to the UI, client and immutable script
   parameter. No supported maximum is assumed before that report exists.
-- Real multiwallet preprod acceptance, treasury-chain transactions, receipt
-  reconciliation and supported founder-capacity measurements remain pending.
-- After treasury closing, the reserve and state token remain locked; recovery
-  is outside this MVP. Signing requires acknowledgement and capacity evidence.
+- Real multiwallet preprod acceptance and supported founder-capacity measurements
+  remain pending. Treasury-chain tests use local Yaci, not preprod.
+- Browser chain actions only use verified local Yaci. Review and signing are
+  separate. A receipt link carries the closing hash and the public manifest;
+  a bare hash is not a complete receipt. The reader does not need a wallet.
+- The accreditor attests to the period's qualifying counts and commits to the
+  external evidence. The chain checks the attestation, not the underlying sales.
+- The retained reserve and state token remain locked after closing. This MVP
+  has no reserve withdrawal or recovery path. A confirmed receipt means observed
+  inclusion in a block, not finality.
 - Ubuntu 24.04 LTS is the judging reference environment; clean-clone validation
   there has not yet been performed.
 - The project started with [cardano-init](https://github.com/input-output-hk/cardano-init)

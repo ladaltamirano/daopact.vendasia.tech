@@ -1,11 +1,15 @@
 build:
     just -f ../off-chain/Justfile build
 
-test:
-    just -f ../off-chain/Justfile test
+test: build
+    node --test lifecycle.test.mjs
 
 dev: build
     node server.mjs
+
+# Opt-in disposable wallets for a private, loopback Yaci browser rehearsal.
+dev-with-local-test-wallets: build
+    node server.mjs --local-test-wallets
 
 clean:
     @echo "No frontend build artifacts to remove."
