@@ -15,4 +15,14 @@ name = "aiken-lang/stdlib"
 version = "v4.0.0"
 source = "github"
 
+[[dependencies]]
+name = "input-output-hk/contracts-library-aiken"
+version = "14845802e638f57c1a241a667fcc3fda1ba042fe"
+source = "github"
+
+[[dependencies]]
+name = "aiken-lang/fuzz"
+version = "v3.0.0"
+source = "github"
+
 [config]

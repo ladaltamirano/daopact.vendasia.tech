@@ -8,3 +8,4 @@
 // subpath so they never reach a browser bundle.
 export * from "./contract.js";
 export * from "./treasury.js";
+export * from "./treasury-protocol.js";
