@@ -9,3 +9,5 @@
 export * from "./contract.js";
 export * from "./treasury.js";
 export * from "./treasury-protocol.js";
+export { assertFounderCapacity, capacityPolicy } from "./capacity.js";
+export type { CapacityPolicy } from "./capacity.js";

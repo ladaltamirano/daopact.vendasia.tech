@@ -3,7 +3,7 @@ import { MeshWallet, core, deserializeDatum } from "@meshsdk/core";
 import { fixture } from "./treasury.js";
 import { deriveTreasury, treasuryState, treasuryAccreditation, treasuryClose, assertTreasuryPreflight, treasuryTerms, signTreasuryTransaction } from "./treasury-protocol.js";
 import { hasBundledBlueprint } from "./contract.js";
-const mapping={network:"preprod" as const,slotTimeZero:0n,source:"test fixture, not live network evidence"};
+const mapping={network:"preprod" as const,slotTimeZero:0n,source:"test fixture, not live network evidence",capacity:{network:"preprod" as const,maxFounders:3,evidenceReference:"synthetic test fixture"}};
 async function draft(){
  const brewed=MeshWallet.brew(),w=new MeshWallet({networkId:0,key:{type:"mnemonic",words:Array.isArray(brewed)?brewed:String(brewed).split(" ")}});await w.init();
  const address=await w.getChangeAddress(),keyHash=core.deserializeBech32Address(address).pubKeyHash,d=fixture(1);
@@ -34,7 +34,7 @@ it("fails closed before signing without real measurement metadata, live paramete
  expect(assertTreasuryPreflight(base)[0]).toBeGreaterThan(0n);
  expect(()=>assertTreasuryPreflight({...base,capacity:undefined})).toThrow("measurement");
  expect(()=>assertTreasuryPreflight({...base,reserveLockAcknowledged:false})).toThrow("remain locked");
- expect(()=>assertTreasuryPreflight({...base,founderCount:4})).toThrow("capacity");
+ expect(()=>assertTreasuryPreflight({...base,founderCount:4})).toThrow("limit");
  expect(()=>assertTreasuryPreflight({...base,coinsPerUtxoByte:0})).toThrow("protocol parameters");
  expect(()=>assertTreasuryPreflight({...base,externalFeeInputs:[]})).toThrow("External fee");
  expect(()=>assertTreasuryPreflight({...base,outputs:[{...output,amount:[{unit:"lovelace",quantity:"1"}]}]})).toThrow("minimum UTxO");
@@ -50,4 +50,11 @@ it("checks the actual serialized transaction and provider fee inputs before call
  await expect(signTreasuryTransaction({...input,unsignedTx:build(1n)})).rejects.toThrow("minimum UTxO");expect(calls).toBe(0);
  await expect(signTreasuryTransaction({...input,feeInputRefs:[{...ref,outputIndex:2}]})).rejects.toThrow("not an input");expect(calls).toBe(0);
  await expect(signTreasuryTransaction(input)).resolves.toBe("test-witness-not-a-real-signature");expect(calls).toBe(1);
+});
+
+it.skipIf(!hasBundledBlueprint())("binds the founder limit into the script hash and requires capacity metadata",async()=>{
+ const d=await draft(),seed={txHash:"f".repeat(64),outputIndex:0};
+ const a=deriveTreasury(d,seed,mapping),b=deriveTreasury(d,seed,{...mapping,capacity:{...mapping.capacity,maxFounders:2}});
+ expect(a.founderLimit).toBe(3);expect(b.founderLimit).toBe(2);expect(a.policyId).not.toBe(b.policyId);
+ expect(()=>deriveTreasury(d,seed,{...mapping,capacity:undefined})).toThrow("measurement");
 });

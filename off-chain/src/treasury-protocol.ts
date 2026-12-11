@@ -1,3 +1,6 @@
+import { assertFounderCapacity } from "./capacity.js";
+import type { TreasuryCapacityReport } from "./capacity.js";
+export type { TreasuryCapacityReport } from "./capacity.js";
 import { applyParamsToScript, core, getUtxoMinLovelace, mConStr0, mConStr1, mConStr2, mOutputReference, mPubKeyAddress, resolvePlutusScriptAddress, resolveScriptHash, serializeData, stringToHex } from "@meshsdk/core";
 import type { Data, TxOutput, UTxO } from "@meshsdk/core";
 import { bundledBlueprint } from "./blueprint.generated.js";
@@ -6,6 +9,7 @@ import type { Draft } from "./treasury.js";
 
 export interface TreasurySlotMapping {
   network: "preprod";
+  capacity?: TreasuryCapacityReport;
   /** POSIX milliseconds = slotTimeZero + slot * 1000 for this post-Shelley era. */
   slotTimeZero: bigint;
   source: string;
@@ -46,19 +50,17 @@ export function deriveTreasury(draft:Draft,seed:TreasurySeed,mapping:TreasurySlo
   const mint=entries?.find(v=>v.title==="treasury.treasury.mint"),spend=entries?.find(v=>v.title==="treasury.treasury.spend");
   if(!mint||!spend)throw new Error("Build the treasury CIP-57 blueprint before deriving a pact.");
   if(mint.compiledCode!==spend.compiledCode)throw new Error("Treasury mint and spend must share one multi-purpose script.");
+  const report=assertFounderCapacity(mapping.capacity,draft.founders.length);
   const terms=treasuryTerms(draft,mapping);
-  const script=applyParamsToScript(mint.compiledCode,[mOutputReference(seed.txHash,seed.outputIndex),tokenHex,terms]);
+  const script=applyParamsToScript(mint.compiledCode,[mOutputReference(seed.txHash,seed.outputIndex),tokenHex,terms,BigInt(report.maxFounders)]);
   const policyId=resolveScriptHash(script,"V3"),address=resolvePlutusScriptAddress({code:script,version:"V3"},0);
-  return {script,policyId,address,unit:policyId+tokenHex,initialDatum:serializeData(treasuryState(draft,mapping),"Mesh"),terms};
+  return {script,policyId,address,founderLimit:report.maxFounders,capacity:report,unit:policyId+tokenHex,initialDatum:serializeData(treasuryState(draft,mapping),"Mesh"),terms};
 }
 
-export interface TreasuryCapacityReport { network:"preprod"; maxFounders:number; evidenceReference:string }
 /** Pre-signing guard for I3 builders. No default capacity or protocol parameters are invented. */
 export function assertTreasuryPreflight(input:{outputs:TxOutput[];externalFeeInputs:UTxO[];estimatedFee:bigint;coinsPerUtxoByte:number;stateUnit:string;founderCount:number;capacity?:TreasuryCapacityReport;reserveLockAcknowledged:boolean}) {
   if(!input.reserveLockAcknowledged)throw new Error("Acknowledge that the closed reserve and state token remain locked; recovery is outside this MVP.");
-  const cap=input.capacity;
-  if(!cap||cap.network!=="preprod"||!Number.isSafeInteger(cap.maxFounders)||cap.maxFounders<1||!cap.evidenceReference.trim())throw new Error("Preprod capacity measurement is required before activation.");
-  if(!Number.isSafeInteger(input.founderCount)||input.founderCount<1||input.founderCount>cap.maxFounders)throw new Error("Founder count exceeds the measured preprod capacity.");
+  assertFounderCapacity(input.capacity,input.founderCount);
   if(!Number.isSafeInteger(input.coinsPerUtxoByte)||input.coinsPerUtxoByte<=0)throw new Error("Current coins-per-UTxO-byte protocol parameters are required.");
   if(!/^[0-9a-f]{58,120}$/.test(input.stateUnit))throw new Error("State asset unit is required.");
   if(input.estimatedFee<0n)throw new Error("Fee estimate cannot be negative.");

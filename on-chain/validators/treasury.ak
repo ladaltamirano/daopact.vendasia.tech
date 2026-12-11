@@ -12,8 +12,14 @@ use treasury/types.{
 
 /// One multi-purpose script per pact: its own hash is both state policy and payment credential.
 /// This avoids a circular mint-policy/spending-address dependency.
-validator treasury(seed: OutputReference, token_name: ByteArray, terms: Terms) {
+validator treasury(
+  seed: OutputReference,
+  token_name: ByteArray,
+  terms: Terms,
+  founder_limit: Int,
+) {
   mint(_redeemer: Data, policy: PolicyId, tx: Transaction) {
+    expect founder_limit > 0 && list.length(terms.founders) <= founder_limit
     rules.mint(seed, token_name, terms, policy, tx)
   }
 
@@ -23,6 +29,7 @@ validator treasury(seed: OutputReference, token_name: ByteArray, terms: Terms) {
     own_ref: OutputReference,
     tx: Transaction,
   ) {
+    expect founder_limit > 0 && list.length(terms.founders) <= founder_limit
     expect Some(state) = datum
     rules.spend(seed, token_name, terms, state, action, own_ref, tx)
   }
@@ -33,7 +40,15 @@ validator treasury(seed: OutputReference, token_name: ByteArray, terms: Terms) {
 }
 
 fn minted(t: Terms, tx: Transaction) -> Bool {
-  treasury.mint(f.reference(0), f.token, t, 0, f.policy, tx)
+  treasury.mint(
+    f.reference(0),
+    f.token,
+    t,
+    list.length(t.founders),
+    0,
+    f.policy,
+    tx,
+  )
 }
 
 fn accredited(t: Terms, tx: Transaction) -> Bool {
@@ -42,6 +57,7 @@ fn accredited(t: Terms, tx: Transaction) -> Bool {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(rules.initial_state(t)),
     Accredit { counts: state.counts, evidence: state.evidence },
     f.reference(1),
@@ -54,6 +70,7 @@ fn closed(t: Terms, state: State, tx: Transaction) -> Bool {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(state),
     Close,
     f.reference(1),
@@ -333,6 +350,7 @@ test accreditation_rejects_changed_period() fail {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(rules.initial_state(t)),
     Accredit { counts: next.counts, evidence: next.evidence },
     f.reference(1),
@@ -355,6 +373,7 @@ test accreditation_rejects_changed_founders() fail {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(rules.initial_state(t)),
     Accredit { counts: next.counts, evidence: next.evidence },
     f.reference(1),
@@ -374,6 +393,7 @@ test accreditation_rejects_changed_criterion() fail {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(rules.initial_state(t)),
     Accredit { counts: next.counts, evidence: next.evidence },
     f.reference(1),
@@ -393,6 +413,7 @@ test accreditation_rejects_missing_count() fail {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(rules.initial_state(t)),
     Accredit { counts: next.counts, evidence: next.evidence },
     f.reference(1),
@@ -413,6 +434,7 @@ test accreditation_rejects_duplicate_count() fail {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(rules.initial_state(t)),
     Accredit { counts: next.counts, evidence: next.evidence },
     f.reference(1),
@@ -433,6 +455,7 @@ test accreditation_rejects_negative_count() fail {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(rules.initial_state(t)),
     Accredit { counts: next.counts, evidence: next.evidence },
     f.reference(1),
@@ -452,6 +475,7 @@ test accreditation_rejects_bad_evidence() fail {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(rules.initial_state(t)),
     Accredit { counts: next.counts, evidence: next.evidence },
     f.reference(1),
@@ -478,6 +502,7 @@ test accreditation_rejects_replay() fail {
     f.reference(0),
     f.token,
     t,
+    list.length(t.founders),
     Some(state),
     Accredit { counts: state.counts, evidence: state.evidence },
     f.reference(1),
@@ -651,4 +676,50 @@ test close_accepts_equal_policy() {
   let t = Terms { ..f.terms(3), mode: Equal }
   let state = f.counted(t)
   closed(t, state, f.close_tx(t, state))
+}
+
+// The bound is a script parameter: client bypass cannot change it mid-period.
+test founder_limit_accepts_exact_boundary() {
+  let t = f.terms(2)
+  treasury.mint(f.reference(0), f.token, t, 2, 0, f.policy, f.mint_tx(t))
+}
+
+test founder_limit_rejects_mint_n_plus_one() fail {
+  let t = f.terms(3)
+  treasury.mint(f.reference(0), f.token, t, 2, 0, f.policy, f.mint_tx(t))
+}
+
+test founder_limit_rejects_zero_bound() fail {
+  let t = f.terms(1)
+  treasury.mint(f.reference(0), f.token, t, 0, 0, f.policy, f.mint_tx(t))
+}
+
+test founder_limit_rejects_accredit_n_plus_one() fail {
+  let t = f.terms(3)
+  let state = f.counted(t)
+  treasury.spend(
+    f.reference(0),
+    f.token,
+    t,
+    2,
+    Some(rules.initial_state(t)),
+    Accredit { counts: state.counts, evidence: state.evidence },
+    f.reference(1),
+    f.accredit_tx(t),
+  )
+}
+
+test founder_limit_rejects_close_n_plus_one() fail {
+  let t = f.terms(3)
+  let state = f.counted(t)
+  treasury.spend(
+    f.reference(0),
+    f.token,
+    t,
+    2,
+    Some(state),
+    Close,
+    f.reference(1),
+    f.close_tx(t, state),
+  )
 }

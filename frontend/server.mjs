@@ -1,3 +1,5 @@
+import { resolve } from "node:path";
+import { capacityPolicy, assertFounderCapacity } from "../off-chain/dist/capacity.js";
 import { fileURLToPath } from "node:url";
 import { config as loadEnv } from "../off-chain/node_modules/dotenv/lib/main.js";
 import { verifyPreprod } from "../off-chain/dist/preprod.js";
@@ -7,7 +9,9 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { Onboarding } from "../off-chain/dist/onboarding.js";
 import { importDraft, fingerprint, canonicalDraft } from "../off-chain/dist/treasury.js";
-const routes = new Map([["/",[new URL("./index.html",import.meta.url),"text/html"]],["/app.js",[new URL("./app.js",import.meta.url),"text/javascript"]],["/wallet.js",[new URL("./wallet.js",import.meta.url),"text/javascript"]],["/treasury.js",[new URL("../off-chain/dist/treasury.js",import.meta.url),"text/javascript"]]]);
+const routes = new Map([["/",[new URL("./index.html",import.meta.url),"text/html"]],["/app.js",[new URL("./app.js",import.meta.url),"text/javascript"]],["/wallet.js",[new URL("./wallet.js",import.meta.url),"text/javascript"]],["/capacity.js",[new URL("../off-chain/dist/capacity.js",import.meta.url),"text/javascript"]],["/treasury.js",[new URL("../off-chain/dist/treasury.js",import.meta.url),"text/javascript"]]]);
+const capacityFile=process.env.CAPACITY_REPORT_PATH ? resolve(fileURLToPath(new URL("../",import.meta.url)),process.env.CAPACITY_REPORT_PATH) : new URL("../config/treasury-capacity.json",import.meta.url);
+const policy=capacityPolicy(JSON.parse(await readFile(capacityFile,"utf8")));
 const port=Number(process.env.PORT ?? 3000),host=`127.0.0.1:${port}`;
 const identities=new Onboarding(`http://${host}`),approvals=new Map();
 const headers={"Content-Security-Policy":"default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'","X-Content-Type-Options":"nosniff","Cache-Control":"no-store"};
@@ -28,6 +32,7 @@ const server=createServer(async(req,res)=>{
    }
    if(req.url==="/api/review"){
     const session=identities.session(token),draft=importDraft(JSON.stringify(body.draft)),hash=await fingerprint(draft);
+    if(policy.status==="measured")assertFounderCapacity(policy.report,draft.founders.length);
     const founder=draft.founders.find(f=>f.keyHash===session.keyHash&&f.address===session.address);
     if(!founder||session.role!=="founder")throw new Error("Only a verified founder listed in this draft may review it.");
     if(body.revoke)approvals.delete(hash);
@@ -41,6 +46,7 @@ const server=createServer(async(req,res)=>{
    reply(404,{error:"Not found"});
   }catch(e){reply(400,{error:e.message??"Request failed."});}return;
  }
+ if(req.method==="GET"&&req.url==="/api/capacity"){reply(200,policy);return;}
  const route=routes.get(req.url);
  if(req.method!=="GET"||!route){res.writeHead(404);res.end("Not found");return;}
  try{const content=await readFile(route[0]);res.writeHead(200,{...headers,"Content-Type":`${route[1]}; charset=utf-8`});res.end(content);}

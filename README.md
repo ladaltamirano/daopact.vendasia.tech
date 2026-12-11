@@ -39,7 +39,7 @@ CARDANO_INIT_REQUIRE_DEVNET=1 just test
 ```
 
 Last verified on Fedora Silverblue 44: Aiken 1.1.24, Node 22.24.0, Just 1.59.0
-and Yaci 0.12.0. Build passed; 80 Aiken tests and 36 off-chain tests passed
+and Yaci 0.12.0. Build passed; 85 Aiken tests and 39 off-chain tests passed
 with the devnet running. The initial integration skip occurs before Yaci starts;
 the later gift-card round trip must execute, followed by teardown.
 
@@ -49,6 +49,9 @@ The [local chain check](devnet/README.md) explains the integration result.
 
 ## Limits and provenance
 
+- [Capacity policy](config/treasury-capacity.json) is pending. A reviewed report
+  supplies the same founder maximum to the UI, client and immutable script
+  parameter. No supported maximum is assumed before that report exists.
 - Real multiwallet preprod acceptance, treasury-chain transactions, receipt
   reconciliation and supported founder-capacity measurements remain pending.
 - After treasury closing, the reserve and state token remain locked; recovery

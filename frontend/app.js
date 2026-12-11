@@ -1,8 +1,11 @@
+import { capacityPolicy, assertFounderCapacity } from "/capacity.js";
 import { fixture, importDraft, simulate, fingerprint, canonicalDraft } from "/treasury.js";
 const $=id=>document.getElementById(id);
-let revision=0;
+let revision=0,policy={status:"pending",report:null};
+const checkCapacity=count=>{if(policy.status==="measured")assertFounderCapacity(policy.report,count);};
+function planningDraft(){const d=importDraft($("draft").value);checkCapacity(d.founders.length);return d;}
 const ada=s=>{const n=BigInt(s),negative=n<0n,a=negative?-n:n;return `${negative?"-":""}${a/1000000n}.${(a%1000000n).toString().padStart(6,"0")}`;};
-function load(n){$("draft").value=JSON.stringify(fixture(n),null,2);$("results").hidden=true;$("error").textContent="";}
+function load(n){try{checkCapacity(n);}catch(e){$("error").textContent=e.message;return;}$("draft").value=JSON.stringify(fixture(n),null,2);$("results").hidden=true;$("error").textContent="";}
 $("load").onclick=()=>load(Number($("fixture").value));
 $("create").onclick=()=>$("draft").focus();
 $("join").onclick=()=>{$("draft").focus();$("error").textContent="Paste the shared draft into the editor, then compare policies.";};
@@ -11,8 +14,8 @@ $("draft").oninput=()=>{revision++;$("results").hidden=true;$("error").textConte
 $("simulate").onclick=async()=>{
  const current=++revision;$("results").hidden=true;
  try{
-  const d=importDraft($("draft").value),equal=simulate(d,"equal"),mixed=simulate(d,"mixed"),hash=await fingerprint(d);
-  if(current!==revision)return;
+  const d=planningDraft(),equal=simulate(d,"equal"),mixed=simulate(d,"mixed"),hash=await fingerprint(d);
+  if(current!==revision)return;form();
   $("context").textContent=`${d.founders.length} founders · ${d.period} · Valid ${d.validFrom} to ${d.validUntil} · Accreditor ${d.accreditor} · Sales criterion: ${d.criterion}`;
   $("formula").textContent=`Treasury ${ada(d.treasury)} tADA − reserve ${ada(d.reserve)} = ${ada(equal.distributable)} distributable. Estimated fees ${ada(d.estimatedFee)} tADA are funded separately. Mixed: floor(D/2) shared equally, remainder weighted by contributions. All-zero contributions use equal sharing on the whole amount.`;
   $("payouts").replaceChildren();
@@ -21,8 +24,8 @@ $("simulate").onclick=async()=>{
   $("hash").textContent=hash;$("results").hidden=false;$("error").textContent="";
  }catch(e){$("error").textContent=e.message;}
 };
-$("export").onclick=async()=>{try{await navigator.clipboard.writeText(canonicalDraft(importDraft($("draft").value)));$("error").textContent="Canonical draft copied. Reviewers must compare the fingerprint.";}catch(e){$("error").textContent=`Could not copy draft: ${e.message}. Use Download draft instead.`;}};
-$("download").onclick=()=>{try{const text=canonicalDraft(importDraft($("draft").value)),url=URL.createObjectURL(new Blob([text],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="pact-draft.json";a.click();URL.revokeObjectURL(url);}catch(e){$("error").textContent=e.message;}};
+$("export").onclick=async()=>{try{await navigator.clipboard.writeText(canonicalDraft(planningDraft()));$("error").textContent="Canonical draft copied. Reviewers must compare the fingerprint.";}catch(e){$("error").textContent=`Could not copy draft: ${e.message}. Use Download draft instead.`;}};
+$("download").onclick=()=>{try{const text=canonicalDraft(planningDraft()),url=URL.createObjectURL(new Blob([text],{type:"application/json"})),a=document.createElement("a");a.href=url;a.download="pact-draft.json";a.click();URL.revokeObjectURL(url);}catch(e){$("error").textContent=e.message;}};
 load(2);
 
 // Structured editing keeps the exportable JSON as the single draft representation.
@@ -40,9 +43,16 @@ function form(){
  field(group,"Qualifying sales",d.contributions?.[f.keyHash]??"0",v=>d.contributions[f.keyHash]=v);
  const remove=document.createElement("button");remove.textContent="Remove founder";remove.onclick=()=>{d.founders.splice(i,1);delete d.contributions[f.keyHash];commit();form();};group.append(remove);root.append(group);
  });
- const add=document.createElement("button");add.textContent="Add founder";add.onclick=()=>{d.founders.push({keyHash:"",address:""});d.contributions[""]="0";commit();form();};root.append(add);
+ const add=document.createElement("button");add.textContent="Add founder";add.disabled=policy.status==="measured"&&d.founders.length>=policy.report.maxFounders;add.onclick=()=>{try{checkCapacity(d.founders.length+1);}catch(e){$("error").textContent=e.message;return;}d.founders.push({keyHash:"",address:""});d.contributions[""]="0";commit();form();};root.append(add);
 }
-$("draft").addEventListener("change",form);
+// Refresh imported fields after Compare, so blur cannot move the clicked button.
 $("load").addEventListener("click",form);
-window.addEventListener("verified-founder",e=>{const d=JSON.parse($("draft").value);if(d.founders.some(f=>f.keyHash===e.detail.keyHash))return;d.founders.push({keyHash:e.detail.keyHash,address:e.detail.address});d.contributions[e.detail.keyHash]="0";$("draft").value=JSON.stringify(d,null,2);$("draft").dispatchEvent(new Event("input"));form();});
+window.addEventListener("verified-founder",e=>{const d=JSON.parse($("draft").value);if(d.founders.some(f=>f.keyHash===e.detail.keyHash))return;try{checkCapacity(d.founders.length+1);}catch(err){$("error").textContent=err.message;return;}d.founders.push({keyHash:e.detail.keyHash,address:e.detail.address});d.contributions[e.detail.keyHash]="0";$("draft").value=JSON.stringify(d,null,2);$("draft").dispatchEvent(new Event("input"));form();});
 form();
+
+try {
+ const response=await fetch('/api/capacity');if(!response.ok)throw new Error("Capacity policy unavailable.");
+ policy=capacityPolicy(await response.json());
+ $("capacity-status").textContent=policy.status==="measured"?`Measured founder limit: ${policy.report.maxFounders}. Evidence: ${policy.report.evidenceReference}`:"Capacity is not measured. Planning is available; activation remains blocked.";
+ form();
+} catch(e){$("capacity-status").textContent=`${e.message} Activation remains blocked.`;}

@@ -27,3 +27,9 @@ These are validator and client checks. The Yaci E2E still exercises the
 [original gift card](../off-chain/src/contract.integration.test.ts), not treasury
 transactions. Real preprod capacity and treasury-chain acceptance remain pending.
 The closed reserve/token have no recovery path in this MVP.
+
+For the shared founder bound, follow the [capacity policy](../config/treasury-capacity.json),
+[shared client check](../off-chain/src/capacity.ts) and the validator's immutable
+`founder_limit` parameter. Tests cover the exact bound and N+1; the default
+policy remains pending until a real preprod measurement report is reviewed.
+Changing the bound derives a different pact address; it cannot change an active pact.
