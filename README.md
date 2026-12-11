@@ -68,6 +68,44 @@ current public visibility. This does not establish continuous public visibility
 since creation. Registration eligibility remains unverified pending private
 operator review of the entry receipt; no receipt or member identity is published.
 
+## Founder Treasury simulator (I1, partial)
+
+Run `just frontend` from the repository root, then open `http://127.0.0.1:3000`.
+Node.js 22, npm and Just are required for the simulator. It does not require
+Aiken, Yaci, a provider key, a wallet or a live network. The protocol build
+and tests additionally require the tools listed below.
+
+Choose a one-, two-, or three-founder fixture, edit the draft and compare equal
+sharing with a base plus contributions. The table shows beneficiary amounts,
+policy differences, reserve, estimated fees, period, accreditor and validity.
+Share the canonical JSON and compare its SHA-256 fingerprint in another session.
+No alias, private key or session approval is exported. Session proofs use
+one-use five-minute challenges, bound to the domain, address and selected role.
+Local review sessions expire after thirty minutes; restarting the server clears
+all sessions and reviews. This local server is not a production authentication service. Reloading the page resets its editor.
+
+Fixtures reproduce 400/400 for equal sharing, 500/300 for mixed sharing with
+paid sales 3:1, and 375/300/225 for three founders with contributions 3:2:1.
+All amounts use integer lovelace with largest-remainder rounding and payment
+key hash ordering for ties. Fees are estimates paid separately. The minimum
+output is supplied as a simulation input; the ledger-derived minimum and
+maximum founder count require later transaction measurements.
+
+This is a planning simulator, not wallet onboarding or a deployed treasury.
+CIP-30 session proof and authenticated local draft reviews are implemented.
+The read-only preprod check requires server-side `CARDANO_NETWORK=preprod`,
+a private `DEMETER_API_KEY`, and blank local `INDEXER_URL`. Put private
+configuration in ignored `.env.local`; environment variables take precedence.
+It checks genesis magic and current provider UTxOs against wallet outputs, then
+shows fee funds and pure-ADA collateral. It never requests a seed phrase or
+submits transactions. Real-wallet/provider acceptance is still pending.
+Transaction approvals and activation remain pending. Fixture addresses are placeholders. Importing a
+draft does not authorize spending. Existing gift-card commands below still
+exercise the original scaffold and do not execute the simulated pact.
+
+Reproduce model tests with `just test-off-chain`. Ubuntu 24.04 clean-clone
+validation and real-wallet acceptance remain pending.
+
 ## Prerequisites
 
 - Aiken v1.1.24.

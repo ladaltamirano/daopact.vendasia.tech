@@ -1,0 +1,11 @@
+build:
+    just -f ../off-chain/Justfile build
+
+test:
+    just -f ../off-chain/Justfile test
+
+dev: build
+    node server.mjs
+
+clean:
+    @echo "No frontend build artifacts to remove."

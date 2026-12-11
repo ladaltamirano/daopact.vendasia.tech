@@ -49,3 +49,7 @@ clean:
     just -f devnet/Justfile clean
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
+
+# Local planning UI; independent of Yaci and on-chain build.
+frontend:
+    @just -f frontend/Justfile dev
