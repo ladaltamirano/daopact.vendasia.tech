@@ -1,4 +1,8 @@
-import { BlockfrostProvider, YaciProvider, customNetwork } from "../off-chain/node_modules/@meshsdk/core/dist/index.js";
+import { YaciProvider, customNetwork } from "../off-chain/node_modules/@meshsdk/core/dist/index.js";
+
+import { createPreprodReader, preprodConfig } from "../off-chain/dist/preprod.js";
+
+import { preprodSlotTimeZero } from "../off-chain/dist/preprod-ledger.js";
 
 export const isHash = (v) => typeof v === "string" && /^[0-9a-f]{64}$/.test(v);
 
@@ -58,14 +62,12 @@ export async function localChain(env = process.env) {
 // Read-only; no public provider is ever constructed for a signing or submission route.
 export async function receiptChain(expected, env = process.env) {
   if (expected.id === "local") {
+    if (env.CARDANO_NETWORK === "preprod")
+      throw new Error("Start the application in local Yaci mode to verify this receipt.");
     const chain = await localChain(env);
     return {provider:chain.provider, observed:chain.network, slotTimeZero:BigInt(chain.systemStart)*1000n};
   }
-  if (env.INDEXER_URL?.trim() || env.CARDANO_NETWORK !== "preprod" ||
-      !/^[a-zA-Z0-9-]+$/.test(env.DEMETER_API_KEY ?? ""))
-    throw new Error("Configure a read-only Cardano Preprod provider for this receipt.");
-  const url = "https://"+env.DEMETER_API_KEY+".cardano-preprod.blockfrost-m1.demeter.run/api/v0/";
-  const genesis = await get(url, "genesis").catch(() => { throw new Error("The Preprod provider could not be verified."); });
-  if (genesis.network_magic !== 1) throw new Error("The provider did not verify as Cardano Preprod.");
-  return {provider:new BlockfrostProvider(url), observed:{id:"preprod", magic:1}};
+  const reader = createPreprodReader(preprodConfig(env));
+  const observed = await reader.verifyNetwork();
+  return {provider: reader, observed, slotTimeZero:BigInt(preprodSlotTimeZero)};
 }

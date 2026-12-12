@@ -50,6 +50,6 @@ clean:
     rm -f blueprint/plutus.json
     @echo '{{BOLD + GREEN}}✓ Clean complete{{NORMAL}}'
 
-# Local planning UI; independent of Yaci and on-chain build.
+# Single application server: local planning by default, read-only Preprod with .env.local.
 frontend:
     @just -f frontend/Justfile dev

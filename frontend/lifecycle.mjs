@@ -19,6 +19,11 @@ const inSeconds = (ms) => Math.floor(ms/1000)*1000;
 const sameNetwork = (a,b) => a.id===b.id && a.magic===b.magic && a.systemStart===b.systemStart;
 
 function mapping(record) {
+  if (record.network.id==="preprod") {
+    if(!record.preprodMapping) throw new Error("Preprod slot mapping is missing from this progress.");
+    return {network:"preprod",slotTimeZero:BigInt(record.preprodMapping.slotTimeZero),
+      source:"Verified Cardano Preprod slot clock",capacity:record.preprodMapping.capacity};
+  }
   return {network:"preprod", slotTimeZero:BigInt(record.network.systemStart)*1000n,
     source:"Verified disposable Yaci network",
     capacity:{network:"preprod", maxFounders:record.draft.founders.length,
@@ -41,7 +46,7 @@ function attemptWindow(action, draft, chain, previousFrom) {
   // A rebuilt body uses a new validity bound. The old witness cannot authorize it.
   const from = Math.max(now-1000, previousFrom===undefined ? 0 : previousFrom+1000,
     action==="accredit" ? start : action==="close" ? end : 0);
-  const until = Math.min(now+120000, action==="open" ? start : action==="accredit" ? end : Infinity);
+  const until = Math.min(now+(chain.network.id==="preprod"?900000:120000), action==="open" ? start : action==="accredit" ? end : Infinity);
   if (action==="accredit" && now<start || action==="close" && now<end)
     throw new Error(action==="accredit" ? "Wait until the pact period starts." : "Wait until the pact period ends.");
   if (from>=until || from>now+1000 || until<=chain.tip.time*1000)
@@ -49,8 +54,8 @@ function attemptWindow(action, draft, chain, previousFrom) {
   return {from,until};
 }
 
-export function createLifecycle({port, approvals,
-  directory=join(process.env.XDG_STATE_HOME || join(homedir(),".local","state"),"daopact",String(port)),
+export function createLifecycle({port, approvals, networkScope,
+  directory=join(process.env.XDG_STATE_HOME || join(homedir(),".local","state"),"daopact",String(port),networkScope??""),
   getChain=localChain}={}) {
   // A single loopback server owns a port and the private directory for that port.
   // Serialize reads, writes and chain submission across all browser sessions.
@@ -116,6 +121,11 @@ export function createLifecycle({port, approvals,
       if ([...required].some(ref=>!live.has(ref))) {
         // Indexing may finish between our first hash lookup and the UTxO query.
         if (await chain.lookup(current.hash)==="confirmed") return inspect(record,chain,tx);
+        if (chain.network.id==="preprod" && current.attempted) {
+          current.status="provider-failed";
+          await save(record);
+          throw new Error("An input is no longer indexed as unspent. Check the original hash; do not rebuild or send again yet.");
+        }
         return invalidate(record,"stale");
       }
     }
@@ -167,12 +177,18 @@ export function createLifecycle({port, approvals,
       throw new Error("Only the treasurer can create opening progress.");
     const chain=await getChain(), builder=new TxBuilder({network:chain.meshNetwork,provider:chain.provider});
     if (record&&!sameNetwork(record.network,chain.network))
-      throw new Error("Progress belongs to a different instance of the local devnet.");
+      throw new Error("Progress belongs to a different chain instance.");
     const r=record??{
       version:1,id:body.newProgressId??randomId(),workspacePactId:body.workspacePactId??null,draft:importDraft(JSON.stringify(body.draft)),network:chain.network,
       seed:body.seed,evidence:body.evidence,payer:{address:session.address,keyHash:session.keyHash}
     };
-    if (!record) r.draftHash=await fingerprint(r.draft);
+    if (!record) {
+      if(chain.network.id==="preprod")
+        r.preprodMapping={slotTimeZero:String(chain.slotTimeZero),capacity:chain.capacity};
+      r.draftHash=await fingerprint(r.draft);
+    }
+    if(chain.network.id==="preprod" && mapping(r).slotTimeZero!==BigInt(chain.slotTimeZero))
+      throw new Error("Progress belongs to a different Preprod slot mapping.");
     if (!isHash(r.evidence)) throw new Error("Supply a 32-byte hex evidence commitment.");
     if (r.draft.founders.some(f=>f.address===r.payer.address || f.keyHash===r.payer.keyHash))
       throw new Error("Use a distinct funded fee-payer account for the Treasurer role.");
@@ -198,7 +214,7 @@ export function createLifecycle({port, approvals,
         draft:r.draft,mapping:mapping(r),seed:r.seed,reserveLockAcknowledged:true});
       if (action==="open") {
         const seed=(await chain.provider.fetchAddressUTxOs(r.payer.address)).find(u=>key(u.input)===key(r.seed));
-        if (!seed) throw new Error("Choose an unspent one-shot seed owned by the treasurer on this devnet.");
+        if (!seed) throw new Error("Choose an unspent one-shot seed owned by the treasurer on the selected network.");
       }
       const window=attemptWindow(action,r.draft,chain,c?.action===action ? c.from : undefined);
       const previous=action==="accredit" ? r.openingHash : action==="close" ? r.accreditationHash : null;
@@ -262,7 +278,7 @@ export function createLifecycle({port, approvals,
       if(localOnly && network.id!=="local")throw new Error("The disposable browser fixture only verifies local Yaci receipts.");
       const chain=await receiptChain(network);
       if (chain.slotTimeZero!==undefined && chain.slotTimeZero!==request.mapping.slotTimeZero)
-        throw new Error("Receipt belongs to a different instance of the local devnet.");
+        throw new Error("Receipt slot clock does not match the verified chain.");
       return readPublicReceipt(chain.provider,body.hash,body.manifest,async()=>chain.observed);
     }
   };

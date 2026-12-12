@@ -680,13 +680,13 @@ test close_accepts_equal_policy() {
 
 // The bound is a script parameter: client bypass cannot change it mid-period.
 test founder_limit_accepts_exact_boundary() {
-  let t = f.terms(2)
-  treasury.mint(f.reference(0), f.token, t, 2, 0, f.policy, f.mint_tx(t))
+  let t = f.terms(3)
+  treasury.mint(f.reference(0), f.token, t, 3, 0, f.policy, f.mint_tx(t))
 }
 
 test founder_limit_rejects_mint_n_plus_one() fail {
-  let t = f.terms(3)
-  treasury.mint(f.reference(0), f.token, t, 2, 0, f.policy, f.mint_tx(t))
+  let t = f.terms(4)
+  treasury.mint(f.reference(0), f.token, t, 3, 0, f.policy, f.mint_tx(t))
 }
 
 test founder_limit_rejects_zero_bound() fail {
@@ -695,13 +695,13 @@ test founder_limit_rejects_zero_bound() fail {
 }
 
 test founder_limit_rejects_accredit_n_plus_one() fail {
-  let t = f.terms(3)
+  let t = f.terms(4)
   let state = f.counted(t)
   treasury.spend(
     f.reference(0),
     f.token,
     t,
-    2,
+    3,
     Some(rules.initial_state(t)),
     Accredit { counts: state.counts, evidence: state.evidence },
     f.reference(1),
@@ -710,16 +710,22 @@ test founder_limit_rejects_accredit_n_plus_one() fail {
 }
 
 test founder_limit_rejects_close_n_plus_one() fail {
-  let t = f.terms(3)
+  let t = f.terms(4)
   let state = f.counted(t)
   treasury.spend(
     f.reference(0),
     f.token,
     t,
-    2,
+    3,
     Some(state),
     Close,
     f.reference(1),
     f.close_tx(t, state),
   )
+}
+
+// A fourth key is otherwise valid, so the same shape only fails at the cap.
+test founder_limit_four_person_fixture_is_valid_at_four() {
+  let t = f.terms(4)
+  treasury.mint(f.reference(0), f.token, t, 4, 0, f.policy, f.mint_tx(t))
 }

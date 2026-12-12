@@ -2,13 +2,14 @@ import { resolve } from "node:path";
 import { capacityPolicy, assertFounderCapacity } from "../off-chain/dist/capacity.js";
 import { fileURLToPath } from "node:url";
 import { config as loadEnv } from "../off-chain/node_modules/dotenv/lib/main.js";
-import { verifyPreprod } from "../off-chain/dist/preprod.js";
+import { preprodConfig, preprodStatus, verifyPreprod } from "../off-chain/dist/preprod.js";
 const useTestWallets=process.argv.includes("--local-test-wallets");
 if(!useTestWallets)loadEnv({path:fileURLToPath(new URL("../.env.local",import.meta.url)),override:false});
 loadEnv({path:fileURLToPath(new URL("../.env",import.meta.url)),override:false});
 import { createServer } from "node:http";
 import { existsSync } from "node:fs";
 import { createLifecycle } from "./lifecycle.mjs";
+import { preprodChain, preprodSubmissionReady } from "./preprod-chain.mjs";
 import { InvitationRepository } from "./invitation-repository.mjs";
 import { IdentityRepository, permittedRole } from "./identity-repository.mjs";
 import { createInvitationMailer } from "./invitation-mail.mjs";
@@ -16,12 +17,33 @@ import { createInvitationService } from "./invitation-service.mjs";
 import { readFile } from "node:fs/promises";
 import { Onboarding } from "../off-chain/dist/onboarding.js";
 import { importDraft, fingerprint, canonicalDraft } from "../off-chain/dist/treasury.js";
-const routes = new Map([["/",[new URL("./index.html",import.meta.url),"text/html"]],["/app.js",[new URL("./app.js",import.meta.url),"text/javascript"]],["/lifecycle-ui.js",[new URL("./lifecycle-ui.js",import.meta.url),"text/javascript"]],["/wallet.js",[new URL("./wallet.js",import.meta.url),"text/javascript"]], ["/my-pacts.js",[new URL("./my-pacts.js",import.meta.url),"text/javascript"]], ["/role-dashboard.js",[new URL("./role-dashboard.js",import.meta.url),"text/javascript"]],["/capacity.js",[new URL("../off-chain/dist/capacity.js",import.meta.url),"text/javascript"]],["/treasury.js",[new URL("../off-chain/dist/treasury.js",import.meta.url),"text/javascript"]]]);
+const routes = new Map([["/",[new URL("./index.html",import.meta.url),"text/html"]],["/app.js",[new URL("./app.js",import.meta.url),"text/javascript"]],["/lifecycle-ui.js",[new URL("./lifecycle-ui.js",import.meta.url),"text/javascript"]],["/wallet.js",[new URL("./wallet.js",import.meta.url),"text/javascript"]],["/wallet-connector.mjs",[new URL("./wallet-connector.mjs",import.meta.url),"text/javascript"]], ["/my-pacts.js",[new URL("./my-pacts.js",import.meta.url),"text/javascript"]], ["/role-dashboard.js",[new URL("./role-dashboard.js",import.meta.url),"text/javascript"]],["/capacity.js",[new URL("../off-chain/dist/capacity.js",import.meta.url),"text/javascript"]],["/treasury.js",[new URL("../off-chain/dist/treasury.js",import.meta.url),"text/javascript"]]]);
 const capacityFile=process.env.CAPACITY_REPORT_PATH ? resolve(fileURLToPath(new URL("../",import.meta.url)),process.env.CAPACITY_REPORT_PATH) : new URL("../config/treasury-capacity.json",import.meta.url);
 const policy=capacityPolicy(JSON.parse(await readFile(capacityFile,"utf8")));
 const port=Number(process.env.PORT ?? 3000),host=`127.0.0.1:${port}`;
 const identities=new Onboarding(`http://${host}`),approvals=new Map();
-const lifecycle=createLifecycle({port,approvals});
+const chainConfig = preprodConfig(process.env);
+const preprodMode = !useTestWallets && chainConfig.network === "preprod";
+const preprodWrite = preprodMode && preprodSubmissionReady(
+ policy,process.env.DAOPACT_PREPROD_SUBMIT,process.env.CAPACITY_REPORT_PATH);
+const lifecycle=createLifecycle({port,approvals,
+ networkScope:preprodMode?"preprod":undefined,
+ getChain:preprodMode ? () => preprodChain({config:chainConfig,capacity:policy.report,allowSubmit:preprodWrite}) : undefined,
+});
+let networkCheck, networkCheckTime = 0;
+function activeNetwork() {
+ if (!preprodMode) return {network:"local", status:"local",
+  message:"Local mode. Planning needs no chain; transaction actions require a verified local Yaci devnet."};
+ const now = Date.now();
+ if (!networkCheck || now - networkCheckTime >= 15_000) {
+  networkCheck = preprodStatus(chainConfig).then(result => preprodWrite && result.status==="verified"
+   ? {...result,submissionEnabled:true,
+      message:"Cardano Preprod provider verified (genesis magic 1). Treasury transactions require pact reviews and wallet signatures."}
+   : {...result,submissionEnabled:false});
+  networkCheckTime = now;
+ }
+ return networkCheck;
+}
 let invitations;
 let identitiesStore;
 const identityStore=()=>identitiesStore??=new IdentityRepository();
@@ -112,7 +134,7 @@ const server=createServer(async(req,res)=>{
    if(req.url==="/api/disconnect"){identities.disconnect(token);reply(200,{disconnected:true});return;}
    if(req.url==="/api/preprod"){
     if(useTestWallets)throw new Error("Preprod is disabled in the disposable browser fixture.");
-    const session=identities.session(token);reply(200,await verifyPreprod(session.keyHash,body.utxos,body.collateral,{network:process.env.CARDANO_NETWORK,apiKey:process.env.DEMETER_API_KEY,indexerUrl:process.env.INDEXER_URL}));return;
+    const session=identities.session(token);reply(200,await verifyPreprod(session.keyHash,body.utxos,body.collateral,chainConfig));return;
    }
    if(req.url==="/api/receipt"){reply(200,await lifecycle.receipt(body,{localOnly:useTestWallets}));return;}
    if(req.url==="/api/pacts/create"){
@@ -139,6 +161,8 @@ const server=createServer(async(req,res)=>{
     reply(200,await invitationAction(action,body,token));return;
    }
    if(req.url?.startsWith("/api/progress/")){
+    if (preprodMode && !preprodWrite)
+     throw new Error("Preprod treasury transactions are disabled. A reviewed capacity policy and explicit activation are required.");
     const command=req.url.slice("/api/progress/".length);
     reply(200,await progressAction(command,body,token));return;
    }
@@ -163,10 +187,13 @@ const server=createServer(async(req,res)=>{
    reply(404,{error:"Not found"});
   }catch(e){
    let message=String(e.code?.startsWith("ERR_SQLITE")?"Request storage is unavailable or the action conflicts with existing data.":e.message??"Request failed.");
-   if (process.env.DEMETER_API_KEY) message=message.replaceAll(process.env.DEMETER_API_KEY,"[redacted]");
+   for (const key of [chainConfig.apiKey, process.env.DEMETER_API_KEY, process.env.BLOCKFROST_PROJECT_ID]) {
+    if (key) message=message.replaceAll(key,"[redacted]");
+   }
    reply(400,{error:message});
   }return;
  }
+ if(req.method==="GET"&&req.url==="/api/network"){reply(200,await activeNetwork());return;}
  if(req.method==="GET"&&req.url==="/api/capacity"){reply(200,policy);return;}
  const path=req.url?.split("?",1)[0];
  const route=routes.get(path);

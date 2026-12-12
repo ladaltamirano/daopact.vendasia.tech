@@ -144,7 +144,7 @@ for(const [action,button] of Object.entries(actions)) el(button).onclick=()=>exe
 el("sign-tx").onclick=()=>execute(async()=>{
   const context=walletContext(), p=progress, attempt=generation;
   if(!p?.canSign || !p.tx || !context.api || !draftMatches(p)) throw new Error("No immutable body is awaiting this wallet.");
-  if(await context.api.getNetworkId()!==0) throw new Error("Use a disposable local testnet wallet.");
+  if(await context.api.getNetworkId()!==0) throw new Error("Select a wallet on the configured Cardano test network.");
   status("Review this exact transaction in your wallet. This is a transaction signature, not a session review.");
   let witness;
   try{witness=await context.api.signTx(p.tx,true);}

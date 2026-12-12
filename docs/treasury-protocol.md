@@ -87,7 +87,7 @@ closes pacts for one, two and three founders on Yaci, then compares the
 the [transaction builders](../off-chain/src/treasury-transactions.ts) and
 [partial-signature/retry tests](../off-chain/src/treasury-transactions.test.ts).
 The [original gift card](../off-chain/src/contract.integration.test.ts) remains
-a separate baseline. Real Preprod and capacity acceptance remain pending.
+a separate baseline. Real multiwallet Preprod acceptance remains pending.
 The accreditor signs the qualifying counts and a commitment to external evidence.
 The chain does not know whether a sale occurred, was signed, or was paid.
 The reserve and state token remain locked after closing; there is no recovery
@@ -95,6 +95,6 @@ path in this MVP. Confirmation denotes observed block inclusion, not finality.
 
 For the shared founder bound, follow the [capacity policy](../config/treasury-capacity.json),
 [shared client check](../off-chain/src/capacity.ts) and the validator's immutable
-`founder_limit` parameter. Tests cover the exact bound and N+1; the default
-policy remains pending until a real preprod measurement report is reviewed.
+`founder_limit` parameter. Tests cover the exact bound and N+1. The [Preprod rehearsal measurements](preprod-capacity.md)
+used synthetic inputs; they are not confirmed transactions.
 Changing the bound derives a different pact address; it cannot change an active pact.

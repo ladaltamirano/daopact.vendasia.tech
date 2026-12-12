@@ -1,4 +1,8 @@
 {
-  "status": "pending",
-  "report": null
+  "status": "measured",
+  "report": {
+    "network": "preprod",
+    "maxFounders": 3,
+    "evidenceReference": "docs/preprod-capacity.md"
+  }
 }

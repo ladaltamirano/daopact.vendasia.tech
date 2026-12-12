@@ -50,6 +50,15 @@ $("load").addEventListener("click",form);
 window.addEventListener("verified-founder",e=>{const d=JSON.parse($("draft").value);if(d.founders.some(f=>f.keyHash===e.detail.keyHash))return;try{checkCapacity(d.founders.length+1);}catch(err){$("error").textContent=err.message;return;}d.founders.push({keyHash:e.detail.keyHash,address:e.detail.address});d.contributions[e.detail.keyHash]="0";$("draft").value=JSON.stringify(d,null,2);$("draft").dispatchEvent(new Event("input"));form();});
 form();
 
+fetch("/api/network").then(response => {
+ if (!response.ok) throw new Error("Network status request failed.");
+ return response.json();
+}).then(status => {
+ $("network-status").textContent = status.message;
+}).catch(() => {
+ $("network-status").textContent = "Chain provider status could not be checked. Reload and try again.";
+});
+
 try {
  const response=await fetch('/api/capacity');if(!response.ok)throw new Error("Capacity policy unavailable.");
  policy=capacityPolicy(await response.json());

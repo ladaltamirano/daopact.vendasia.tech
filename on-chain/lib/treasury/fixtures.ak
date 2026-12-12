@@ -17,6 +17,8 @@ pub const key_b = #"00000000000000000000000000000000000000000000000000000002"
 
 pub const key_c = #"00000000000000000000000000000000000000000000000000000003"
 
+pub const key_d = #"00000000000000000000000000000000000000000000000000000004"
+
 pub const accreditor =
   #"cccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
 
@@ -35,7 +37,7 @@ pub fn reference(index: Int) -> OutputReference {
 }
 
 pub fn terms(n: Int) -> Terms {
-  let keys = list.take([key_a, key_b, key_c], n)
+  let keys = list.take([key_a, key_b, key_c, key_d], n)
   Terms {
     version: 1,
     period: "period-1",
@@ -71,7 +73,9 @@ pub fn box(_t: Terms, phase_state: State, amount: Int) -> Output {
 }
 
 pub fn counted(t: Terms) -> State {
-  let counts = if list.length(t.founders) == 3 {
+  let counts = if list.length(t.founders) == 4 {
+    [4, 3, 2, 1]
+  } else if list.length(t.founders) == 3 {
     [3, 2, 1]
   } else if list.length(t.founders) == 2 {
     [3, 1]
