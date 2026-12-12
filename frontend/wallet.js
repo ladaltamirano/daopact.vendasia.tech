@@ -26,7 +26,7 @@ $("connect-wallet").onclick=async()=>{
   const signed=await api.signData(address,challenge.payload);if(attempt!==generation)return;
   const session=await json('/api/verify',{nonce:challenge.nonce,signed});
   if(attempt!==generation){await fetch('/api/disconnect',{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.token}`},body:"{}"}).catch(()=>{});return;}
-  token=session.token;walletApi=api;connectedSession=session;
+  token=session.token;walletApi=api;window.currentRole=session.role;window.dispatchEvent(new CustomEvent("daopact-wallet",{detail:{role:session.role}}));connectedSession=session;
   window.currentFounder=session.role==="founder"?{keyHash:session.keyHash,address:session.address}:null;
   window.dispatchEvent(new Event("daopact-wallet"));
   status(`Verified ${session.role}: ${session.address.slice(0,18)}…${session.address.slice(-8)}. Testnet; preprod NOT verified. Fees, collateral and UTxO ownership NOT verified. Session expires ${new Date(session.expires).toLocaleTimeString()}.`);

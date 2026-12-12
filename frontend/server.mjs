@@ -11,7 +11,7 @@ import { createLifecycle } from "./lifecycle.mjs";
 import { readFile } from "node:fs/promises";
 import { Onboarding } from "../off-chain/dist/onboarding.js";
 import { importDraft, fingerprint, canonicalDraft } from "../off-chain/dist/treasury.js";
-const routes = new Map([["/",[new URL("./index.html",import.meta.url),"text/html"]],["/app.js",[new URL("./app.js",import.meta.url),"text/javascript"]],["/lifecycle-ui.js",[new URL("./lifecycle-ui.js",import.meta.url),"text/javascript"]],["/wallet.js",[new URL("./wallet.js",import.meta.url),"text/javascript"]],["/capacity.js",[new URL("../off-chain/dist/capacity.js",import.meta.url),"text/javascript"]],["/treasury.js",[new URL("../off-chain/dist/treasury.js",import.meta.url),"text/javascript"]]]);
+const routes = new Map([["/",[new URL("./index.html",import.meta.url),"text/html"]],["/app.js",[new URL("./app.js",import.meta.url),"text/javascript"]],["/lifecycle-ui.js",[new URL("./lifecycle-ui.js",import.meta.url),"text/javascript"]],["/wallet.js",[new URL("./wallet.js",import.meta.url),"text/javascript"]], ["/role-dashboard.js",[new URL("./role-dashboard.js",import.meta.url),"text/javascript"]],["/capacity.js",[new URL("../off-chain/dist/capacity.js",import.meta.url),"text/javascript"]],["/treasury.js",[new URL("../off-chain/dist/treasury.js",import.meta.url),"text/javascript"]]]);
 const capacityFile=process.env.CAPACITY_REPORT_PATH ? resolve(fileURLToPath(new URL("../",import.meta.url)),process.env.CAPACITY_REPORT_PATH) : new URL("../config/treasury-capacity.json",import.meta.url);
 const policy=capacityPolicy(JSON.parse(await readFile(capacityFile,"utf8")));
 const port=Number(process.env.PORT ?? 3000),host=`127.0.0.1:${port}`;
