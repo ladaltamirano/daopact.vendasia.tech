@@ -12,8 +12,23 @@ const statuses={
   stale:"An input was consumed. Review again before rebuilding; old signatures were discarded.",
   "provider-failed":"Submission outcome unknown. Check the hash before attempting to resend."
 };
-const storeKey="daopact.progress.v1";
-let progress, working=false, restoring=false, generation=0;
+const storeKey=session=>"daopact.progress.v2."+session?.keyHash;
+let progress, working=false, restoring=false, generation=0, viewEpoch=0, activePact=null, pactReady=true;
+const broadcast=()=>window.dispatchEvent(new CustomEvent("daopact-progress",{detail:{pactId:activePact?.id??null,progress}}));
+function clearView() {
+  ++generation;
+  ++viewEpoch;
+  working=false;
+  progress=undefined;
+  for (const id of ["tx-status","tx-hash","tx-reviews","missing-signers","tx-cost"])
+    el(id).textContent="";
+  for (const id of ["progress-id","import-tx","seed-hash","evidence"]) el(id).value="";
+  el("seed-index").value="0";
+  el("acknowledge-reserve").checked=false;
+  el("open-receipt").removeAttribute("href");
+  broadcast();
+  sync();
+}
 const status=text=>el("tx-status").textContent=text;
 const getDraft=()=>importDraft(el("draft").value);
 const draftMatches=p=>!p || (()=>{try{return canonicalDraft(getDraft())===canonicalDraft(p.draft);}catch{return false;}})();
@@ -21,32 +36,50 @@ const actions={open:"build-open",accredit:"build-accredit",close:"build-close"};
 
 function sync() {
   const wallet=walletContext(), p=progress, id=el("progress-id").value.trim(), consistent=draftMatches(p);
+  const key=wallet.session?.keyHash;
+  const mayPrepare=wallet.session?.role==="treasurer" && (!activePact ||
+    ((activePact.isOwner || activePact.roles?.includes("treasurer")) &&
+     (!activePact.treasurerKeyHash || activePact.treasurerKeyHash===key) &&
+     activePact.draft.accreditor!==key && !activePact.draft.founders.some(f=>f.keyHash===key)));
   for (const [action,button] of Object.entries(actions))
-    el(button).disabled=working || wallet.session?.role!=="treasurer" ||
+    el(button).disabled=working || !pactReady || !mayPrepare ||
       (p ? !p.canPrepare || p.nextAction!==action || !consistent : Boolean(id) || action!=="open");
   const hasTx=!!p && consistent;
   el("sign-tx").disabled=working || !wallet.session || !hasTx || !p.canSign;
   el("export-tx").disabled=working || !wallet.session || !hasTx || !p.partial;
-  el("import-witnesses").disabled=working || !wallet.session;
+  el("import-witnesses").disabled=working || !wallet.session || wallet.session.role==="observer";
   el("submit-tx").disabled=working || !wallet.session || !hasTx || (!p.canSubmit && !p.canRetry);
   el("submit-tx").textContent=p?.attempted ? "Retry same body after hash check" : "Submit signed transaction";
   el("cancel-tx").disabled=working || !wallet.session || !hasTx || !p.canInvalidate;
   el("reopen-progress").disabled=working || !wallet.session;
+  el("progress-id").readOnly=Boolean(activePact);
   el("copy-receipt").disabled=working || !p?.receiptLink;
   el("open-receipt").hidden=!p?.receiptLink;
   if (p?.receiptLink) el("open-receipt").href=p.receiptLink;
 }
 
 function render(p) {
+  if (!p.id) {
+    progress=undefined;
+    pactReady=true;
+    el("progress-id").value="";
+    status("No chain action is recorded for this saved pact. Opening is available to the authorized treasurer.");
+    broadcast();
+    sync();
+    return;
+  }
   progress=p;
+  pactReady=true;
   el("progress-id").value=p.id;
-  try{localStorage.setItem(storeKey,p.id);}catch{}
+  const session=walletContext().session;
+  if (!activePact && session) try { localStorage.setItem(storeKey(session),p.id); } catch {}
   status(statuses[p.status]??p.status);
   el("tx-hash").textContent=p.hash ? `${p.action} · Body hash: ${p.hash} · Expires ${new Date(p.until).toISOString()}` : "";
   el("tx-reviews").textContent=`Session reviews: ${p.reviewed}/${p.draft.founders.length} · Draft SHA-256: ${p.draftHash}`;
   el("missing-signers").textContent=p.hash
     ? `Verified ${p.guardRole} signatures: ${p.verified}/${p.required} · Missing: ${p.missing.join(", ")||"none listed"}${p.otherMissing.length ? " · Other required fee/collateral signatures: "+p.otherMissing.join(", ") : ""}` : "";
   el("tx-cost").textContent=p.fee ? `Transaction fee: ${p.fee} lovelace. Collateral inputs: ${p.collateral?.map(c=>c.ref).join(", ")||"none"}.` : "";
+  broadcast();
   sync();
 }
 
@@ -54,37 +87,51 @@ function putDraft(p) {
   restoring=true;
   try {
     el("draft").value=JSON.stringify(p.draft,null,2);
-    el("draft").dispatchEvent(new Event("input"));
+    el("draft").dispatchEvent(new CustomEvent("input",{detail:{restored:true}}));
     el("simulate").click();
-    el("seed-hash").value=p.seed.txHash;
-    el("seed-index").value=p.seed.outputIndex;
-    el("evidence").value=p.evidence;
+    el("seed-hash").value=p.seed?.txHash??"";
+    el("seed-index").value=p.seed?.outputIndex??"0";
+    el("evidence").value=p.evidence??"";
   } finally { restoring=false; }
 }
 
 async function call(command,body={}) {
   const context=walletContext();
   if (!context.session) throw new Error("Connect and prove wallet control first.");
-  return context.json("/api/progress/"+command,body);
+  const epoch=viewEpoch;
+  const result=await context.json("/api/progress/"+command,activePact ? {...body,pactId:activePact.id} : body);
+  if (epoch!==viewEpoch || walletContext().session!==context.session)
+    throw new Error("The selected pact or wallet changed. The response was not applied to this view.");
+  return result;
 }
 
 async function execute(run) {
   if (working) return;
+  const epoch=viewEpoch;
   working=true;sync();
   try {await run();}
-  catch(e){status(e.message??"The action did not complete.");}
-  finally{working=false;sync();}
+  catch(e){if(epoch===viewEpoch)status(e.message??"The action did not complete.");}
+  finally{if(epoch===viewEpoch){working=false;sync();}}
 }
 
-el("progress-id").addEventListener("input",()=>{generation++;progress=undefined;sync();});
-el("reopen-progress").onclick=()=>execute(async()=>{
-  const id=el("progress-id").value.trim(), p=await call("status",{id});
-  if(!draftMatches(p)){
-    // Explicitly reopening progress restores exactly the draft identified by the body.
+el("progress-id").addEventListener("input",()=>{
+  if(activePact)return;
+  generation++;
+  viewEpoch++;
+  working=false;
+  progress=undefined;
+  broadcast();
+  sync();
+});
+const reopen=()=>execute(async()=>{
+  const id=el("progress-id").value.trim(), p=await call("status",id ? {id} : {});
+  if(p.id && !draftMatches(p)){
+    // Explicitly reopen the draft that belongs to a prepared body, without cancelling it.
     putDraft(p);
   }
   render(p);
 });
+el("reopen-progress").onclick=reopen;
 
 for(const [action,button] of Object.entries(actions)) el(button).onclick=()=>execute(async()=>{
   const draft=getDraft();
@@ -142,13 +189,30 @@ async function invalidateOnEdit() {
   }
   try {
     const discarded=await call("cancel",{id:p.id,hash:p.hash});
-    if(progress?.id===p.id) render(discarded);
-    status("Draft changed. The unsubmitted body and its collected witnesses were cancelled. Review again before rebuilding.");
-  } catch(e){status(e.message);}
+    if(progress?.id===p.id) {
+      render(discarded);
+      status("Draft changed. The unsubmitted body and its collected witnesses were cancelled. Review again before rebuilding.");
+    }
+  } catch(e){if(progress?.id===p.id)status(e.message);}
 }
 el("draft").addEventListener("input",invalidateOnEdit);
-el("load").addEventListener("click",invalidateOnEdit);
-window.addEventListener("daopact-wallet",()=>{++generation;sync();});
+el("load").addEventListener("click",()=>{if(!activePact)void invalidateOnEdit();});
+window.addEventListener("daopact-pact-switch",event=>{
+  activePact=event.detail?.pact??null;
+  pactReady=!activePact;
+  clearView();
+});
+window.addEventListener("daopact-pact-opened",event=>{
+  if (event.detail?.pact) void reopen();
+});
+window.addEventListener("daopact-wallet",()=>{
+  activePact=null;
+  pactReady=true;
+  clearView();
+  const session=walletContext().session;
+  if (session) try { el("progress-id").value=localStorage.getItem(storeKey(session))??""; } catch {}
+  sync();
+});
 
 el("copy-receipt").onclick=()=>execute(async()=>{
   if(!progress?.receiptLink) throw new Error("Confirm a closing transaction first.");
@@ -181,8 +245,12 @@ function showReceipt(r) {
     payouts.append(row);
   }
   el("receipt-table").hidden=false;
+  window.dispatchEvent(new CustomEvent("daopact-receipt",{detail:{
+    closingHash:r.closingHash,initialFunds:r.initialFunds,reserve:r.reserve
+  }}));
 }
 async function verifyReceipt() {
+  window.dispatchEvent(new CustomEvent("daopact-receipt",{detail:null}));
   el("receipt-table").hidden=true;
   el("receipt-result").textContent="Verifying network, inclusion, treasury ancestry and exact ledger amounts…";
   el("load-receipt").disabled=true;
@@ -204,5 +272,4 @@ if(hash){
     verifyReceipt();el("receipt-heading").scrollIntoView();
   }
 }
-try{el("progress-id").value=localStorage.getItem(storeKey)??"";}catch{}
 sync();

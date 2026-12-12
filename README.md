@@ -27,6 +27,13 @@ a CIP-30 extension. Read-only preprod fund checks additionally require
 `CARDANO_NETWORK=preprod`, a private `DEMETER_API_KEY` and blank `INDEXER_URL`
 in ignored `.env.local`. Never enter a seed phrase into the UI.
 
+My Pacts lists saved drafts and accepted memberships after wallet proof. Preview
+an invitation before confirming it; opening its link does not grant membership
+or signing authority. Mail is disabled by default. The opt-in local wallet
+fixture uses a mock sender. See [local invitation setup](docs/local-invitations.md)
+for the mock walkthrough, optional server-only Graph setup and SQLite backup.
+Follow the [local browser demo](docs/treasury-protocol.md#repeat-the-browser-demo-on-local-yaci) to accept roles and verify a treasury receipt.
+
 ## Reproduce the evidence
 
 For protocol checks also install Aiken 1.1.24 and
@@ -36,7 +43,7 @@ For protocol checks also install Aiken 1.1.24 and
 ```bash
 just build
 CARDANO_INIT_REQUIRE_DEVNET=1 just test
-just -f frontend/Justfile test  # progress and retry checks
+just -f frontend/Justfile test
 ```
 
 Last verified on Fedora Silverblue 44: Aiken 1.1.24, Node 22.24.0, Just 1.59.0
@@ -44,7 +51,11 @@ and Yaci 0.12.0. Aiken reported 283 checks with zero errors. The strict run
 passed 54 off-chain tests, including opening, accreditation, closing and
 receipt reconciliation with one, two and three founders. Integration tests
 initially skip before Yaci starts, then execute against the ephemeral chain.
-The devnet is torn down afterward. The frontend progress suite passed 5/5.
+The devnet is torn down afterward. The frontend suite passed 19/19, including
+transaction recovery, invitation acceptance and durable private pact access.
+In Chrome, two founders, a separate treasurer and the accreditor completed a
+local Yaci period. A fresh tab verified the 500/300 tADA payouts, 200 tADA
+locked reserve and 597,488 lovelace fee without connecting a wallet.
 
 For the browser controls, contracts, and role walkthrough, see the
 [treasury walkthrough](docs/treasury-protocol.md).

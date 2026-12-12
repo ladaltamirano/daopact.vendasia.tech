@@ -2,7 +2,7 @@ build:
     just -f ../off-chain/Justfile build
 
 test: build
-    node --test lifecycle.test.mjs
+    node --test lifecycle.test.mjs invitation-repository.test.mjs identity-repository.test.mjs identity-session.test.mjs invitation-mail.test.mjs i3a-http.test.mjs
 
 dev: build
     node server.mjs

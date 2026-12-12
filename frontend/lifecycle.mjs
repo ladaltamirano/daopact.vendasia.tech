@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { mkdir, open, readFile, rename, unlink, stat } from "node:fs/promises";
 import { TxBuilder } from "../off-chain/node_modules/@meshsdk/core/dist/index.js";
 import { canonicalDraft, fingerprint, importDraft, simulate } from "../off-chain/dist/treasury.js";
 import { TreasuryTransactions, exportTreasuryTransaction, importTreasuryWitnesses } from "../off-chain/dist/treasury-transactions.js";
@@ -11,6 +11,7 @@ import { isHash, localChain, receiptChain } from "./yaci.mjs";
 const actions = ["open", "accredit", "close"];
 const mayCancel=(session,current)=>session.role!=="accreditor" || current?.action==="accredit";
 const patchable = new Set(["ready", "pending", "provider-failed"]);
+const approvalKey = record => record.workspacePactId ? record.workspacePactId+":"+record.draftHash : record.draftHash;
 const safeId = v => typeof v === "string" && /^[a-f0-9]{48}$/.test(v);
 const randomId = () => randomBytes(24).toString("hex");
 const key = (u) => u.txHash+":"+u.outputIndex;
@@ -32,7 +33,7 @@ function nextAction(record) {
   return record.closingHash ? null : record.accreditationHash ? "close" : record.openingHash ? "accredit" : "open";
 }
 function assertReviews(record, approvals) {
-  if (!record.draft.founders.every(f=>approvals.get(record.draftHash)?.has(f.keyHash)))
+  if (!record.draft.founders.every(f=>approvals.get(approvalKey(record))?.has(f.keyHash)))
     throw new Error("All listed founders must review this draft before a new transaction body is built.");
 }
 function attemptWindow(action, draft, chain, previousFrom) {
@@ -58,6 +59,11 @@ export function createLifecycle({port, approvals,
     const task=queue.then(run,run); queue=task.catch(()=>{}); return task;
   }
 
+  async function hasRecord(id) {
+    if(!safeId(id))return false;
+    try {return (await stat(join(directory,id+".json"))).isFile();}
+    catch(error){if(error.code==="ENOENT")return false;throw error;}
+  }
   async function load(id) {
     if (!safeId(id)) throw new Error("Enter the progress ID shared by the treasurer.");
     try {
@@ -117,7 +123,7 @@ export function createLifecycle({port, approvals,
   async function invalidate(record,status) {
     record.current.status=status;
     delete record.current.built;
-    approvals.delete(record.draftHash);
+    approvals.delete(approvalKey(record));
     await save(record);
   }
   function payload(record, tx, session) {
@@ -130,7 +136,7 @@ export function createLifecycle({port, approvals,
       draftHash:record.draftHash,openingHash:record.openingHash,accreditationHash:record.accreditationHash,
       closingHash:record.closingHash,nextAction:nextAction(record),status:current?.status??"not-built",
       action:current?.action,hash:current?.hash,until:current?.until,attempted:current?.attempted??false,
-      reviewed:record.draft.founders.filter(f=>approvals.get(record.draftHash)?.has(f.keyHash)).length,
+      reviewed:record.draft.founders.filter(f=>approvals.get(approvalKey(record))?.has(f.keyHash)).length,
       guardRole:current?.action==="accredit"?"accreditor":"founders",required:guards.length,
       verified:active ? guards.length-missing.length : current?.status==="confirmed"? guards.length:0,
       missing: active ? missing : [],otherMissing:active ? allMissing.filter(k=>!guards.includes(k)) : [],
@@ -152,15 +158,18 @@ export function createLifecycle({port, approvals,
   }
 
   async function operate(command,body,session) {
-    const record=body.id ? await load(body.id) : null;
-    if (record&&!participant(record,session)) throw new Error("This wallet is not an authorized participant in this pact.");
+    const record=body.id?await load(body.id):body.newProgressId&&await hasRecord(body.newProgressId)?await load(body.newProgressId):null;
+    if(record&&(record.workspacePactId??null)!==(body.workspacePactId??null))
+      throw new Error("Progress does not belong to the selected pact.");
+    const observer=body.readOnly===true&&session.role==="observer"&&command==="status"&&Boolean(record?.workspacePactId);
+    if (record&&!observer&&!participant(record,session)) throw new Error("This wallet is not an authorized participant in this pact.");
     if (!record && (command!=="prepare" || body.action!=="open" || session.role!=="treasurer"))
       throw new Error("Only the treasurer can create opening progress.");
     const chain=await getChain(), builder=new TxBuilder({network:chain.meshNetwork,provider:chain.provider});
     if (record&&!sameNetwork(record.network,chain.network))
       throw new Error("Progress belongs to a different instance of the local devnet.");
     const r=record??{
-      version:1,id:randomId(),draft:importDraft(JSON.stringify(body.draft)),network:chain.network,
+      version:1,id:body.newProgressId??randomId(),workspacePactId:body.workspacePactId??null,draft:importDraft(JSON.stringify(body.draft)),network:chain.network,
       seed:body.seed,evidence:body.evidence,payer:{address:session.address,keyHash:session.keyHash}
     };
     if (!record) r.draftHash=await fingerprint(r.draft);
@@ -233,11 +242,21 @@ export function createLifecycle({port, approvals,
         c.built=tx.toJSON();await save(r);
       }
     } else if (command!=="status") throw new Error("Unknown progress action.");
+    if(observer){
+      const {tx:unsigned,partial,seed,collateral,...publicState}=payload(r,r.current?.built ? tx : undefined,session);
+      return {...publicState,canPrepare:false,canSign:false,canSubmit:false,canRetry:false,canInvalidate:false};
+    }
     return payload(r,r.current?.built ? tx : undefined,session);
   }
 
   return {
+    hasRecord,
     handle:(command,body,session)=>serialize(()=>operate(command,body,session)),
+    authorizeInvitation:(id,session)=>serialize(async()=>{
+      const record=await load(id);
+      if(!participant(record,session))throw new Error("This wallet is not an authorized participant in this pact.");
+      return {id:record.id,draftHash:record.draftHash};
+    }),
     async receipt(body,{localOnly=false}={}) {
       const {request,network}=decodeReceiptManifest(body.manifest,body.hash);
       if(localOnly && network.id!=="local")throw new Error("The disposable browser fixture only verifies local Yaci receipts.");

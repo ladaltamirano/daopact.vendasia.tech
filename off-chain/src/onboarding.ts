@@ -9,7 +9,7 @@ export class Onboarding {
   challenge(rawAddress:string, role:string) {
     for(const [k,v] of this.challenges) if(v.expires<=this.now())this.challenges.delete(k);
     if(this.challenges.size>=100)throw new Error("Too many pending challenges. Retry after five minutes.");
-    if(!["founder","accreditor","treasurer"].includes(role))throw new Error("Choose a founder, accreditor or treasurer role.");
+    if(!["founder","accreditor","treasurer","observer"].includes(role))throw new Error("Choose a founder, accreditor, treasurer, or observer role.");
     const parsed=deserializeAddress(rawAddress),address=parsed.toBech32();
     if(parsed.getNetworkId()!==0)throw new Error("Choose a testnet wallet. Preprod must also be verified separately.");
     const {pubKeyHash:keyHash}=deserializeBech32Address(address);

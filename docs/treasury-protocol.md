@@ -36,23 +36,33 @@ settings to `.env`. In another run
 `http://127.0.0.1:3000`. This opt-in adapter only uses loopback Yaci and
 generates disposable wallets in memory. Do not use personal wallets.
 
-1. Click **Generate local fixture draft**. In the wallet selector connect
-   **Yaci Founder A** and then **Yaci Founder B**, recording a session review
-   for each on the same draft. Session reviews are not transaction signatures.
-2. Connect **Yaci Treasurer** as **Treasurer**, acknowledge the reserve lock
-   and click **Build opening** before the period starts. Each signer reconnects
-   and uses **Reopen or check transaction progress**, then **Sign with
-   connected wallet**. Share the **Progress ID**, or use **Export partial
-   transaction** and **Import signatures** in a separate tab.
-3. The treasurer submits once all witnesses are verified and checks progress
-   for inclusion. During the period, build accreditation and collect the
-   **Yaci Accreditor** and fee-payer signatures. After the period, build
-   closing and collect both founders' and the fee payer's signatures. After
-   a timeout, look up the body hash before retrying the same bytes.
-4. Open **Open public receipt** in a new tab. Its link contains both the
-   closing hash and public manifest. The verifier checks the local network,
-   ancestry, payouts, reserve, fee and change. No wallet is needed. Keep the
-   same Yaci instance running while checking the receipt.
+1. In the founder's tab, generate a fixture, connect **Yaci Founder A**, and
+   save the draft in **My Pacts**. If needed, extend both UTC timestamps before
+   saving; keep them on whole seconds. Note the generated seed output and
+   evidence commitment before saving, or read them by generating the fixture
+   in a spare tab. Do not use another wallet's secret or personal funds.
+2. Preview and confirm local mock invites for **Yaci Founder B**,
+   **Yaci Treasurer**, **Yaci Accreditor** and optionally **Yaci Observer**,
+   using invented email addresses. For the treasurer, connect that test
+   wallet in a separate tab first and use its payment key hash to nominate it.
+   Open each mock link in its own tab, connect that wallet and explicitly
+   accept the matching role. The mock sends no email.
+3. Both founders review the same saved draft. The treasurer supplies the
+   fixture seed and commitment, acknowledges the reserve lock and builds
+   opening before the period starts. Each signer uses **Reopen or check
+   transaction progress** in the same saved pact, then signs. The treasurer
+   submits after all signatures are verified and checks the hash for inclusion.
+4. During the period, the treasurer builds accreditation; the accreditor
+   confirms the counts and commitment and signs alongside the fee payer.
+   After the period ends, the treasurer builds closing and collects both
+   founder signatures plus the fee payer's. If submission times out, check the
+   hash before retrying the same bytes.
+5. Copy the public receipt link after confirmation. Open it in a fresh tab
+   without connecting a wallet and verify it. Keep the same Yaci instance
+   running. The verifier checks ancestry, payouts, reserve, fee and change.
+   To rehearse account isolation, use **Yaci Switchable Wallet** on a private
+   draft and then **Switch disposable wallet account**. Reconnect only after the
+   current pact and session clear.
 
 Editing a draft invalidates its local review/witness record, and rebuilding
 uses a different body. Cancelling local progress cannot revoke a fully signed

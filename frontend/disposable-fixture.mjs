@@ -5,7 +5,7 @@ import { localChain } from "./yaci.mjs";
 
 let setup;
 const actors = {};
-const labels = {a:"Yaci Founder A", b:"Yaci Founder B", c:"Yaci Accreditor", t:"Yaci Treasurer"};
+const labels = {a:"Yaci Founder A", b:"Yaci Founder B", c:"Yaci Accreditor", t:"Yaci Treasurer", o:"Yaci Observer"};
 const wait = ms => new Promise(r=>setTimeout(r,ms));
 async function init() {
   const chain = await localChain();
@@ -41,6 +41,32 @@ const testBridge=Object.fromEntries(Object.entries(${JSON.stringify(labels)}).ma
   })
 }]));
 window.cardano??={};Object.assign(window.cardano,testBridge);
+// Keep the provider fixed and invalidate an enabled API when its account changes.
+let switchableAccount='a', switchableVersion=0;
+window.cardano.yaciSwitchable={
+  name:'Yaci Switchable Wallet',
+  enable:async()=>{
+    const id=switchableAccount, version=switchableVersion;
+    const account=()=>{
+      if(version!==switchableVersion)throw Object.assign(new Error('Account changed'),{code:-4,info:'Account changed'});
+      return id;
+    };
+    return {
+      getNetworkId:async()=>0,
+      getChangeAddress:()=>fixtureRpc(account(),'address'),
+      signData:(address,payload)=>fixtureRpc(account(),'data',[address,payload]),
+      signTx:(body)=>fixtureRpc(account(),'tx',[body])
+    };
+  }
+};
+const switchAccount=document.createElement('button');
+switchAccount.textContent='Switch disposable wallet account (A)';
+switchAccount.onclick=()=>{
+  switchableAccount=switchableAccount==='a'?'o':'a'; switchableVersion++;
+  switchAccount.textContent='Switch disposable wallet account ('+(switchableAccount==='a'?'A':'Observer')+')';
+};
+document.querySelector('main').prepend(switchAccount);
+
 const panel=document.createElement('section'),button=document.createElement('button'),state=document.createElement('p');
 button.textContent='Generate local fixture draft';state.id='fixture-state';panel.append(button,state);document.querySelector('main').prepend(panel);
 button.onclick=async()=>{button.disabled=true;state.textContent='Funding disposable Yaci wallets…';try{
